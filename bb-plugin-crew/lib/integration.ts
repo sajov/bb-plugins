@@ -20,7 +20,7 @@
 // fast-forwarded into the worktree that has the base branch checked out (or
 // moved by `update-ref` when none has), and
 // the crew branch is the branch BB gave the lead's worktree.
-import { execFile } from "node:child_process";
+import { runProcess, type Run } from "./run";
 import { randomBytes } from "node:crypto";
 import { AddressError, type Delivery } from "./delivery";
 import type { CrewModels } from "./policy";
@@ -54,26 +54,6 @@ export interface GitBackend {
   /** Rebase the worktree's branch onto `base`; on conflict the rebase is aborted. */
   rebase(cwd: string, base: string): Promise<RebaseOutcome>;
 }
-
-type Run = (
-  args: string[],
-  cwd: string,
-  options?: { timeoutMs?: number; shell?: boolean },
-) => Promise<{ code: number; stdout: string; stderr: string; killed?: boolean }>;
-
-// NODE_ENV is left out on purpose: the BB server runs with NODE_ENV=production,
-// and a check command that shells out to vitest would load React's production
-// builds under that, failing every render test with "React.act is not a function".
-const runProcess: Run = (args, cwd, options = {}) =>
-  new Promise((resolve) => {
-    const [file, ...rest] = options.shell ? ["sh", "-c", args.join(" ")] : ["git", ...args];
-    const { NODE_ENV: _omittedNodeEnv, ...env } = process.env;
-    execFile(file!, rest, { cwd, timeout: options.timeoutMs ?? 60_000, maxBuffer: 8 * 1024 * 1024, env: { ...env, GIT_TERMINAL_PROMPT: "0" } }, (error, stdout, stderr) => {
-      const killed = !!error && (error as { killed?: boolean }).killed === true;
-      const code = error ? (typeof (error as { code?: unknown }).code === "number" ? (error as { code: number }).code : 1) : 0;
-      resolve({ code, stdout: String(stdout), stderr: String(stderr) || (error && code === 1 && !stderr ? error.message : ""), killed });
-    });
-  });
 
 const tail = (text: string, max = 4000) => (text.length <= max ? text : `…${text.slice(-max)}`);
 const tailLines = (text: string, lines: number) => text.split("\n").slice(-lines).join("\n");
@@ -166,8 +146,7 @@ export function createLocalGit(run: Run = runProcess): GitBackend {
 // backend shells out in the plugin server, which only reaches the BB server's
 // own machine. A worktree on any other host — or on a host BB does not name —
 // gets the remote backend. Until a host component exists (route: a `bb.host`
-// entry called via `bb.hosts.experimental_client(...).call(m, input, { hostId })`)
-// the remote backend refuses with a reason instead of running git against a
+// entry, lib/remote-git.ts) is wired in, the default remote backend refuses with a reason instead of running git against a
 // path that does not exist on this machine.
 export type BackendChoice = { ok: true; git: GitBackend } | { ok: false; hostId: string | null; reason: string };
 /** Git for a worktree on a host other than the BB server's. */
