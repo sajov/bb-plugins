@@ -9,6 +9,8 @@
 // export/import, lead-only tools, the confirmation form, the RPC contract for
 // other plugins (§3.3, §4.5–§4.8).
 import { execFile } from "node:child_process";
+import { hostContract } from "./lib/host-contract";
+import { createRemoteGit } from "./lib/remote-git";
 import { homedir } from "node:os";
 import { defineRpcContract, type BbPluginApi, type JsonValue } from "@get-bb/plugin-sdk";
 import { parseLimitStatus } from "./lib/capacity";
@@ -638,7 +640,10 @@ export default async function plugin(bb: BbPluginApi) {
   const publishActivity = debounced(() => bb.realtime.publish(ACTIVITY_CHANGED, { at: Date.now() }));
   // A publish still pending at teardown would hit the stale context (BBP-260).
   bb.onDispose(() => publishActivity.cancel());
+  // Git and checks for worktrees on other machines run in this plugin's host entry there.
+  const hostGit = bb.hosts.experimental_client({ contract: hostContract });
   const service = createCrewService({
+    remoteGit: createRemoteGit((method, input, hostId) => hostGit.call(method, input as never, { hostId })),
     store,
     port,
     catalog,
